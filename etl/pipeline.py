@@ -5,9 +5,29 @@ from policy import choose_action, months_between
 
 def apply_month(cur, month, filename, checksum, source_rows,
                 cleaned, fail_after_delete=False):
-    # TODO 2: replace only this source month, verify rows, record success.
-    # The caller owns the transaction. Never commit here.
-    raise NotImplementedError('Implement TODO 2 in the lab manual')
+    cur.execute('DELETE FROM raw.yellow_taxi_trips WHERE source_month=%s',
+                (month,))
+    if fail_after_delete:
+        raise RuntimeError('Simulated failure after DELETE')
+    copy_trips(cur, cleaned, month, filename)
+    cur.execute('SELECT count(*) FROM raw.yellow_taxi_trips WHERE source_month=%s',
+                (month,))
+    loaded = cur.fetchone()[0]
+    if loaded != len(cleaned):
+        raise RuntimeError('Loaded count differs from accepted count')
+    cur.execute("""
+        INSERT INTO meta.loaded_files
+        (source_month, source_file, checksum, source_rows,
+         accepted_rows, loaded_rows, completed_at)
+        VALUES (%s,%s,%s,%s,%s,%s,clock_timestamp())
+        ON CONFLICT (source_month) DO UPDATE SET
+        source_file=EXCLUDED.source_file,
+        checksum=EXCLUDED.checksum,
+        source_rows=EXCLUDED.source_rows,
+        accepted_rows=EXCLUDED.accepted_rows,
+        loaded_rows=EXCLUDED.loaded_rows,
+        completed_at=EXCLUDED.completed_at
+    """, (month, filename, checksum, source_rows, len(cleaned), loaded))
 
 
 def load_month(month, env_file, cache=CACHE, force=False,
@@ -43,5 +63,5 @@ def load_month(month, env_file, cache=CACHE, force=False,
 
 
 def run_range(start, end, env_file, **options):
-    # TODO 3: iterate inclusive months; stop on first failure.
-    raise NotImplementedError('Implement TODO 3 in the lab manual')
+    for month in months_between(start, end):
+        load_month(month, env_file, **options)
